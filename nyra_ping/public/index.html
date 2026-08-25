@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <link rel="manifest" href="/manifest.json">
+  <title>Nyra Ping</title>
+  <style>
+    body{font-family:system-ui;max-width:600px;margin:40px auto;padding:20px}
+    button{padding:12px 16px;border:0;border-radius:10px;cursor:pointer}
+    textarea{width:100%;height:100px;padding:12px;box-sizing:border-box;margin:12px 0}
+    .card{padding:20px;border:1px solid #ddd;border-radius:16px}
+    #status{margin:12px 0;font-weight:600}
+  </style>
+</head>
+<body>
+  <h1>Nyra Ping</h1>
+  <div class="card">
+    <p id="status">Checking notification setup…</p>
+    <button id="enable">Enable notifications</button>
+    <hr>
+    <textarea id="message" maxlength="180" placeholder="Type a short message…"></textarea>
+    <button id="ping">Send Ping</button>
+  </div>
+<script>
+async function enableNotifications(){
+  if(!("Notification" in window) || !("serviceWorker" in navigator)){
+    status.textContent="This browser does not support web push.";
+    return;
+  }
+  const permission = await Notification.requestPermission();
+  if(permission !== "granted"){
+    status.textContent="Notifications are not enabled.";
+    return;
+  }
+
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  const {publicKey} = await fetch("/api/public-key").then(r=>r.json());
+  const key = urlBase64ToUint8Array(publicKey);
+
+  let sub = await reg.pushManager.getSubscription();
+  if(!sub) sub = await reg.pushManager.subscribe({
+    userVisibleOnly:true,
+    applicationServerKey:key
+  });
+
+  await fetch("/api/subscribe", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(sub)
+  });
+
+  status.textContent="Notifications are enabled.";
+}
+
+function urlBase64ToUint8Array(base64String){
+  const padding="=".repeat((4-base64String.length%4)%4);
+  const base64=(base64String+padding).replace(/-/g,"+").replace(/_/g,"/");
+  return Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
+}
+
+document.querySelector("#enable").onclick=enableNotifications;
+
+document.querySelector("#ping").onclick=async()=>{
+  const text=document.querySelector("#message").value.trim();
+  if(!text) return;
+  const r=await fetch("/api/ping",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({text})
+  });
+  const data=await r.json();
+  status.textContent=data.ok ? "Ping sent." : (data.error||"Something went wrong.");
+};
+
+navigator.serviceWorker?.register("/sw.js");
+</script>
+</body>
+</html>
